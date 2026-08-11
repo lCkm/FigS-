@@ -115,6 +115,22 @@ end
         targetAfter = getPreferredTargetFigure(targetBefore);
         bringTargetFigureToFront(targetAfter);
     end
+    % onSelect(fh): 选择类回调包装器 —— 仅更新 GUI 自身状态（选中项/预览/当前格式）。
+    % 与 on() 不同，选择操作不把图窗置顶、不写撤销历史；
+    % 只有真正执行命令（应用/运行/导出）时才把目标图窗置顶。
+    function cb = onSelect(fh)
+        cb = @(src, evt) safeCallSelect(fh);
+    end
+    % safeCallSelect(fh): 安全执行“纯选择”回调，跳过置顶与撤销逻辑。
+    function safeCallSelect(fh)
+        initFigSProjectPath(false);
+        try
+            fh();
+        catch ME
+            warndlg(sprintf('Error:\n%s', ME.message), 'FBV4');
+            fprintf(2, '[FBV4] %s\n', ME.getReport());
+        end
+    end
     % refreshFigureInfo(): 更新调整界面底部的图窗信息栏
     function refreshFigureInfo()
         hInfo = findobj(0, 'Tag', 'InfoBar');
@@ -673,9 +689,10 @@ end
             'Callback', on(@() refreshTemplateLists()));
 
         % === Callbacks ===
-        set(hPreset, 'Callback', on(@() updatePreviewForPreset()));
+        % 选择类回调使用 onSelect：选中预设/函数只更新 GUI 预览，不把图窗置顶。
+        set(hPreset, 'Callback', onSelect(@() updatePreviewForPreset()));
         set(hColor,  'Callback', on(@() onColorSelect()));
-        set(hFunc,   'Callback', on(@() runFunctionFromListbox()));
+        set(hFunc,   'Callback', onSelect(@() runFunctionFromListbox()));
 
         % loadAllTemplateData(): 从 templates 中读取所有配置。
         function loadAllTemplateData(doClear)
@@ -853,10 +870,22 @@ end
 
             % 高级扩展：用户可在 user_styles.m 中写 callback = @myFcn。
             % myFcn 会收到一个 ctx 结构体，可继续自定义线条、柱图、曲面等细节。
+            % 多图场景下为每个目标图窗各执行一次 callback，确保所有图片都与模板严格一致，
+            % 而不是只处理第一个/当前图窗。
             if isfield(us, 'callback') && isa(us.callback, 'function_handle')
                 initFigSProjectPath(false);
-                ctx = createTemplateContext();
-                feval(us.callback, ctx);
+                figs = [];
+                try figs = fb_util('targetfigs'); catch, end
+                if ~isempty(figs)
+                    for ff = figs(:)'
+                        ctx = createTemplateContext(ff);
+                        feval(us.callback, ctx);
+                    end
+                else
+                    % 无目标图窗时回退到默认上下文，保持原有行为。
+                    ctx = createTemplateContext();
+                    feval(us.callback, ctx);
+                end
             end
         end
 
@@ -988,9 +1017,15 @@ end
             end
         end
 
-        % createTemplateContext(): 传递给 templates/common_functions.m 或 user_styles.m callback 的上下文。
-        function ctx = createTemplateContext()
-            ctx.getFigure = @getPreferredTargetFigure;
+        % createTemplateContext(fig): 传递给 templates/common_functions.m 或 user_styles.m callback 的上下文。
+        % fig 可选：传入具体图窗时，ctx.getFigure() 固定返回该图窗
+        % （多图场景下为每个图窗各执行一次 callback）。
+        function ctx = createTemplateContext(fig)
+            if nargin >= 1 && ~isempty(fig) && isgraphics(fig, 'figure')
+                ctx.getFigure = @() fig;
+            else
+                ctx.getFigure = @getPreferredTargetFigure;
+            end
             ctx.getAxes = @(f) fb_util('targetaxes', f);
             ctx.toast = @(msg) toast(msg);
             ctx.rememberFigure = @(f) rememberTargetFigure(f);
@@ -1000,11 +1035,13 @@ end
         end
 
         % runFunctionFromListbox(): 双击列表项时直接运行，单击只负责选中。
+        % 外层回调已改为 onSelect（不置顶）；双击属于“执行命令”，此时才把目标图窗置顶。
         function runFunctionFromListbox()
             try
                 fig0 = ancestor(hFunc, 'figure');
                 if isgraphics(fig0) && strcmpi(get(fig0, 'SelectionType'), 'open')
                     runCurrentFunction();
+                    bringTargetFigureToFront(getPreferredTargetFigure());
                 end
             catch
             end
@@ -1099,6 +1136,17 @@ end
             for ff = figs(:)'
                 axs = fb_util('targetaxes', ff);
                 for ax = axs(:)'
+                    % imagesc / surf / pcolor / contourf 等依赖 colormap 的图，
+                    % 修改对象 Color/FaceColor 无效，必须把离散颜色模板插值为 colormap。
+                    if axesHasColormapData(ax)
+                        cmap = colorsToColormap(colors);
+                        try
+                            colormap(ax, cmap);
+                        catch
+                            try colormap(cmap); catch, end
+                        end
+                        refreshColorbarForAxes(ax);
+                    end
                     applyColorsToOneAxes(ax, colors);
                 end
             end
@@ -1178,6 +1226,11 @@ end
                 if typ == "text" || typ == "axes" || contains(typ, "legend") || contains(typ, "colorbar")
                     continue;
                 end
+                % 依赖 colormap 的对象（image/surface/contour、带映射 CData 的 scatter/patch）
+                % 不按离散颜色上色，避免覆盖 colormap 渲染。
+                if isColormapDependentObject(obj)
+                    continue;
+                end
                 c = colors(mod(k - 1, size(colors, 1)) + 1, :);
                 changed = false;
                 if isprop(obj, 'Color')
@@ -1203,6 +1256,95 @@ end
                 if changed
                     k = k + 1;
                 end
+            end
+        end
+
+        % isColormapDependentObject(obj): 判断对象是否依赖 axes colormap 上色。
+        % image/surface/contour 以及使用数值 CData 映射的 scatter/patch 均属此类。
+        function tf = isColormapDependentObject(obj)
+            tf = false;
+            if ~isgraphics(obj), return; end
+            try ctype = lower(get(obj, 'Type')); catch, return; end
+            switch ctype
+                case 'image'
+                    tf = ~isTrueColorObject(obj);
+                case 'surface'
+                    tf = ~isTrueColorObject(obj);
+                case 'contour'
+                    tf = true;
+                case {'scatter', 'patch'}
+                    tf = hasMappedCData(obj);
+            end
+        end
+
+        % axesHasColormapData(ax): 判断坐标轴中是否存在依赖 colormap 的对象。
+        function tf = axesHasColormapData(ax)
+            tf = false;
+            if isempty(ax) || ~isgraphics(ax, 'axes'), return; end
+            children = findall(ax);
+            for k = 1:numel(children)
+                ch = children(k);
+                if ~isgraphics(ch) || isequal(ch, ax), continue; end
+                if isColormapDependentObject(ch)
+                    tf = true;
+                    return;
+                end
+            end
+        end
+
+        function tf = hasMappedCData(obj)
+            tf = false;
+            try cd = get(obj, 'CData'); catch, return; end
+            if isempty(cd) || ~isnumeric(cd), return; end
+            % 单个 1×3 RGB 或 N×3 真彩列表不算 colormap 映射数据。
+            if ismatrix(cd) && size(cd, 2) == 3 && size(cd, 1) >= 1
+                if all(cd(:) >= 0 & cd(:) <= 1), return; end
+            end
+            tf = true;
+        end
+
+        function tf = isTrueColorObject(obj)
+            tf = false;
+            try cd = get(obj, 'CData'); catch, return; end
+            if isempty(cd) || ~isnumeric(cd), return; end
+            % M×N×3 的 CData 是 RGB 真彩图，不应替换 colormap。
+            if ndims(cd) == 3 && size(cd, 3) == 3
+                tf = true;
+                return;
+            end
+            if ismatrix(cd) && size(cd, 2) == 3 && all(cd(:) >= 0 & cd(:) <= 1)
+                tf = true;
+            end
+        end
+
+        % colorsToColormap(colors): 将离散颜色模板线性插值为 256 级 colormap。
+        function cmap = colorsToColormap(colors)
+            colors = double(colors);
+            n = size(colors, 1);
+            if n <= 1
+                cmap = repmat(colors, 256, 1);
+                return;
+            end
+            x  = linspace(0, 1, n);
+            xi = linspace(0, 1, 256);
+            cmap = interp1(x, colors, xi, 'linear');
+            cmap = max(0, min(1, cmap));
+        end
+
+        % refreshColorbarForAxes(ax): 刷新属于该坐标轴的 colorbar，让颜色条同步更新。
+        function refreshColorbarForAxes(ax)
+            try
+                fig = ancestor(ax, 'figure');
+                cbs = findall(fig, 'Type', 'colorbar');
+                for i = 1:numel(cbs)
+                    try
+                        if isequal(cbs(i).Axes, ax)
+                            drawnow limitrate;
+                        end
+                    catch
+                    end
+                end
+            catch
             end
         end
 
@@ -2308,7 +2450,7 @@ end
                 'FontSize', 10.5, 'FontWeight', 'bold', ...
                 'BackgroundColor', iff(k==1, C.btn_blue, C.subpanel_bg), ...
                 'ForegroundColor', iff(k==1, C.btn_fg, C.label_fg), ...
-                'Callback', on(@() selectFmt(k)));
+                'Callback', onSelect(@() selectFmt(k)));
         end
 
         function selectFmt(k)
