@@ -8,14 +8,14 @@ function fb_export(varargin)
 %   的紧凑边界导出方式，避免导出结果被自动裁剪。
 
 p = inputParser;
-p.addParameter('format', 'png');
-p.addParameter('dpi', 300);
-p.addParameter('width', []);
-p.addParameter('height', []);
-p.addParameter('filename', '');
-p.addParameter('path', '');
+p.addParameter('format', 'png', @isTextScalar);
+p.addParameter('dpi', 300, @isPositiveScalar);
+p.addParameter('width', [], @isOptionalPositiveScalar);
+p.addParameter('height', [], @isOptionalPositiveScalar);
+p.addParameter('filename', '', @isTextScalar);
+p.addParameter('path', '', @isTextScalar);
 p.addParameter('figure', []);
-p.addParameter('preserveCanvas', true);   % true：保留完整画布；false：使用 exportgraphics 紧凑导出
+p.addParameter('preserveCanvas', true, @isLogicalScalar);   % true：保留完整画布；false：使用 exportgraphics 紧凑导出
 p.parse(varargin{:});
 opts = p.Results;
 
@@ -32,29 +32,51 @@ else
     if isempty(targetFigs), error('fb_export:noFigure', '没有可导出的普通图窗。'); end
 end
 
+if isstring(opts.path), opts.path = char(opts.path); end
 if isempty(opts.path), opts.path = pwd; end
 if ~exist(opts.path, 'dir')
     [ok, msg] = mkdir(opts.path);
     if ~ok, error('fb_export:mkdir', '无法创建目录：%s', msg); end
 end
 
+previousFigure = get(groot, 'CurrentFigure');
+currentFigureCleanup = onCleanup(@() restoreCurrentFigure(previousFigure)); %#ok<NASGU>
+
 for fi = 1:numel(targetFigs)
     f = targetFigs(fi);
     fname = makeFileName(f, opts.filename, numel(targetFigs) > 1);
     fullPath = fullfile(opts.path, [fname '.' fmt]);
 
+    originalState = captureFigureState(f);
+    stateCleanup = onCleanup(@() restoreFigureState(f, originalState));
     prepareFigure(f, opts.width, opts.height, fmt);
 
     try
         set(f, 'Visible', 'on');
-        figure(f);
         drawnow;
     catch
     end
 
     exportOne(f, fullPath, fmt, opts.dpi, opts.preserveCanvas);
     fprintf('已导出：%s (%d DPI)\n', fullPath, opts.dpi);
+    clear stateCleanup;  % 每张图导出后立即恢复尺寸、渲染器和可见性
 end
+end
+
+function tf = isTextScalar(value)
+tf = ischar(value) || (isstring(value) && isscalar(value));
+end
+
+function tf = isPositiveScalar(value)
+tf = isnumeric(value) && isreal(value) && isscalar(value) && isfinite(value) && value > 0;
+end
+
+function tf = isOptionalPositiveScalar(value)
+tf = isempty(value) || isPositiveScalar(value);
+end
+
+function tf = isLogicalScalar(value)
+tf = (islogical(value) || isnumeric(value)) && isscalar(value) && ismember(value, [0 1]);
 end
 
 function fmt = normalizeFormat(fmt)
@@ -96,9 +118,15 @@ try
     set(f, 'Units', 'centimeters');
     pos = get(f, 'Position');
 
-    if ~isempty(w) && ~isempty(h) && isnumeric(w) && isnumeric(h) && w > 0 && h > 0
-        pos(3) = w;
-        pos(4) = h;
+    currentWidth = pos(3);
+    currentHeight = pos(4);
+    if ~isempty(w) || ~isempty(h)
+        if isempty(w)
+            w = currentWidth * (h / currentHeight);
+        elseif isempty(h)
+            h = currentHeight * (w / currentWidth);
+        end
+        pos(3:4) = [w, h];
         set(f, 'Position', pos);
     else
         w = pos(3);
@@ -134,6 +162,41 @@ try
         set(f, 'Renderer', 'painters');
     else
         set(f, 'Renderer', 'opengl');
+    end
+catch
+end
+end
+
+function state = captureFigureState(f)
+properties = {'Units','Position','PaperUnits','PaperSize','PaperPositionMode', ...
+    'PaperPosition','InvertHardcopy','Renderer','Visible'};
+state = struct();
+for ii = 1:numel(properties)
+    prop = properties{ii};
+    try state.(prop) = get(f, prop); catch, end
+end
+end
+
+function restoreFigureState(f, state)
+if ~isgraphics(f, 'figure'), return; end
+properties = fieldnames(state);
+% Units 必须先恢复，Position 才能按原单位还原。
+preferredOrder = {'Units','Position','PaperUnits','PaperSize','PaperPositionMode', ...
+    'PaperPosition','InvertHardcopy','Renderer','Visible'};
+for ii = 1:numel(preferredOrder)
+    prop = preferredOrder{ii};
+    if ismember(prop, properties)
+        try set(f, prop, state.(prop)); catch, end
+    end
+end
+end
+
+function restoreCurrentFigure(previousFigure)
+try
+    if isempty(previousFigure) || ~isgraphics(previousFigure, 'figure')
+        set(groot, 'CurrentFigure', []);
+    else
+        set(groot, 'CurrentFigure', previousFigure);
     end
 catch
 end

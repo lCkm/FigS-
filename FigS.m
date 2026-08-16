@@ -1,13 +1,13 @@
 function varargout = FigS(varargin)
 % FIGS  模板驱动样式/颜色/用户模板/常用函数版
-% FIGURE_BEST_V2_PLACEHOLDER_FIXED  MATLAB 图表美化工具 GUI 主入口 (FBV4-placeholder-fixed)
+% MATLAB 图表美化工具 GUI 主入口
 % 功能：提供图形化界面，对 MATLAB 图窗进行样式预设、坐标轴调整、字体设置和图片导出。
 % 输入：可选命令行参数
-%   figure_best_v2              启动 GUI 界面
-%   figure_best_v2('apply')     对所有打开的图窗快速应用默认美化
-%   figure_best_v2('preset',n)  对指定图窗应用预设风格
-%   figure_best_v2('export')    导出当前图窗
-%   figure_best_v2('inset')     局部放大功能
+%   FigS                     启动 GUI 界面
+%   FigS('apply')            对所有打开的图窗快速应用默认美化
+%   FigS('preset', name)     对所有普通图窗应用预设风格
+%   FigS('export')           导出普通图窗
+%   FigS('inset')            局部放大功能
 % 输出：无（GUI 操作通过回调函数实现）
 % 依赖：fb_apply, fb_export, fb_inset, fb_presets, fb_color, fb_font 等后端函数
 
@@ -17,8 +17,8 @@ P = initFigSProjectPath(true);
 tplPath = P.templateDir;
 
 % ---- 命令行快捷调用：无 GUI 模式 ----
-if nargin > 0 && ischar(varargin{1})
-    switch lower(varargin{1})
+if nargin > 0 && (ischar(varargin{1}) || (isstring(varargin{1}) && isscalar(varargin{1})))
+    switch lower(char(varargin{1}))
         case 'apply',       fb_apply(); return;
         case 'preset'
             if nargin > 1
@@ -62,7 +62,6 @@ end
             'Position', [50, 50, 440, 590], 'Resize', 'on', ...
             'MenuBar', 'none', 'ToolBar', 'none', ...
             'IntegerHandle', 'off',...
-            'HandleVisibility', 'off',...
             'Color', C.fig_bg, 'Tag', 'FBV2_MainFig', ...
             'HandleVisibility', 'callback', ...
             'CloseRequestFcn', @(s,e) delete(s), ...
@@ -108,8 +107,8 @@ end
         try
             fh();
         catch ME
-            warndlg(sprintf('Error:\n%s', ME.message), 'FBV4');
-            fprintf(2, '[FBV4] %s\n', ME.getReport());
+            warndlg(sprintf('Error:\n%s', ME.message), 'FigBest');
+            fprintf(2, '[FigBest] %s\n', ME.getReport());
         end
         refreshFigureInfo();
         targetAfter = getPreferredTargetFigure(targetBefore);
@@ -127,8 +126,8 @@ end
         try
             fh();
         catch ME
-            warndlg(sprintf('Error:\n%s', ME.message), 'FBV4');
-            fprintf(2, '[FBV4] %s\n', ME.getReport());
+            warndlg(sprintf('Error:\n%s', ME.message), 'FigBest');
+            fprintf(2, '[FigBest] %s\n', ME.getReport());
         end
     end
     % refreshFigureInfo(): 更新调整界面底部的图窗信息栏
@@ -1453,7 +1452,7 @@ end
                     try
                         fn(ax);
                     catch ME
-                        fprintf(2, '[FBV4] Button callback skipped one axes: %s\n', ME.message);
+                        fprintf(2, '[FigBest] Button callback skipped one axes: %s\n', ME.message);
                     end
                 end
             end
@@ -1797,7 +1796,7 @@ end
                                 changed = changed + 1;
                             end
                         catch ME
-                            fprintf(2, '[FBV4] CJK font skipped one text: %s\n', ME.message);
+                            fprintf(2, '[FigBest] CJK font skipped one text: %s\n', ME.message);
                         end
                     end
                 end
@@ -2728,20 +2727,23 @@ function P = initFigSProjectPath(showWarn)
         rootDir = pwd;
     end
 
-    if exist(rootDir, 'dir') && isempty(strfind(path, rootDir))
+    pathChanged = false;
+    if exist(rootDir, 'dir') && ~figSPathContains(rootDir)
         addpath(rootDir, '-begin');
+        pathChanged = true;
     end
 
     if ~isempty(templateDir) && exist(templateDir, 'dir')
-        if isempty(strfind(path, templateDir))
+        if ~figSPathContains(templateDir)
             addpath(templateDir, '-begin');
+            pathChanged = true;
         end
     elseif showWarn
         warning('FigS:missingTemplates', '未找到 templates 文件夹。请确认 templates 与 FigS.p 位于同一项目目录下，或已加入 MATLAB 路径。');
     end
 
     % rehash 很慢，只在首次路径初始化时执行一次。
-    if isempty(didRehash) || ~didRehash
+    if pathChanged && (isempty(didRehash) || ~didRehash)
         try rehash; catch, end
         didRehash = true;
     end
@@ -2750,6 +2752,21 @@ function P = initFigSProjectPath(showWarn)
     P.rootDir = rootDir;
     P.templateDir = templateDir;
     cachedP = P;
+end
+
+function tf = figSPathContains(folder)
+%FIGSPATHCONTAINS 精确判断目录是否已在 MATLAB path 中。
+
+    tf = false;
+    try
+        entries = strsplit(path, pathsep);
+        if ispc
+            tf = any(strcmpi(entries, folder));
+        else
+            tf = any(strcmp(entries, folder));
+        end
+    catch
+    end
 end
 
 function [rootDir, templateDir] = findFigSTemplateDir(requiredFiles)
@@ -2862,8 +2879,7 @@ function tf = isTemplatesDir(tdir, requiredFiles)
         end
     end
 
-    % 至少存在一个模板文件即可认为有效；通常应有 4 个。
-    tf = hit >= 1;
+    tf = hit == numel(requiredFiles);
 end
 
 function varargout = callTemplateFunction(funcName, varargin)

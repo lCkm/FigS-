@@ -1,12 +1,12 @@
-%% Figure Best V2 - 示例脚本
+%% FigBest - 示例脚本
 % 演示所有功能的完整示例
 
-close all; clc; clear all;
+close all; clc; clearvars;
 
 % 添加路径
 addpath(fileparts(mfilename('fullpath')));
 
-fprintf('======= Figure Best V2 示例 =======\n\n');
+fprintf('======= FigBest 示例 =======\n\n');
 
 %% 示例1: fb_line - 增强折线图
 fprintf('[1/7] fb_line - 增强折线图\n');
@@ -76,7 +76,7 @@ Z = peaks(X, Y);
 fb_surface(X, Y, Z);
 title('增强曲面图 - fb\_surface');
 
-%% 示例6: 快速美化 (figure_best_v2('apply'))
+%% 示例6: 快速美化 (FigS('preset', ...))
 fprintf('[6/7] 快速美化已有图表\n');
 figure('Name', '快速美化示例');
 plot(1:20, rand(1,20), '-o', 1:20, rand(1,20), '-s');
@@ -85,7 +85,7 @@ xlabel('X轴'); ylabel('Y轴');
 legend('数据A', '数据B');
 
 % 一键美化
-figure_best_v2('preset', 'academic');
+FigS('preset', 'academic');
 fprintf('  -> 已应用 "academic" 预设\n');
 
 %% 示例7: 配色方案展示
@@ -99,12 +99,12 @@ xlabel('x'); ylabel('y');
 grid on;
 
 % 自动添加局部放大
-fb_inset('auto');
+fb_inset('auto', 'confirm', false);
 
 fprintf('\n======= 示例完成 =======\n');
 fprintf('\n提示:\n');
-fprintf('  - 运行 figure_best_v2 打开 GUI 界面\n');
-fprintf('  - 运行 figure_best_v2(''apply'') 一键美化当前图窗\n');
-fprintf('  - 运行 figure_best_v2(''preset'', ''ieee'') 应用特定预设\n');
+fprintf('  - 运行 FigS 打开 GUI 界面\n');
+fprintf('  - 运行 FigS(''apply'') 一键美化当前图窗\n');
+fprintf('  - 运行 FigS(''preset'', ''ieee'') 应用特定预设\n');
 fprintf('  - 运行 fb_color(''show'') 查看所有配色方案\n');
 fprintf('  - 运行 fb_export(''dpi'', 600, ''format'', ''tiff'') 导出高清图\n');

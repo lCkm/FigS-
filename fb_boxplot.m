@@ -15,7 +15,7 @@ try
 catch
 end
 try
-    colors = fb_color('list'); colors = colors.presentation;
+    colors = fb_color('list'); colors = colors.default;
     boxes = findobj(ax, 'Tag', 'Box');
     for i = 1:numel(boxes)
         x = get(boxes(i), 'XData'); y = get(boxes(i), 'YData');

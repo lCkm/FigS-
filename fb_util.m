@@ -87,20 +87,23 @@ if isempty(rootDir) || ~exist(rootDir, 'dir')
     rootDir = pwd;
 end
 
-if exist(rootDir, 'dir') && isempty(strfind(path, rootDir))
+pathChanged = false;
+if exist(rootDir, 'dir') && ~pathContains(rootDir)
     addpath(rootDir, '-begin');
+    pathChanged = true;
 end
 
 if ~isempty(templateDir) && exist(templateDir, 'dir')
-    if isempty(strfind(path, templateDir))
+    if ~pathContains(templateDir)
         addpath(templateDir, '-begin');
+        pathChanged = true;
     end
 elseif showWarn
     warning('fb_util:missingTemplates', '未找到 templates 文件夹。请确认 templates 与 FigS.p/fb_util.p 位于同一项目目录下，或已加入 MATLAB 路径。');
 end
 
 % rehash 很慢，只在首次真正新增路径后执行一次。
-if isempty(didRehash) || ~didRehash
+if pathChanged && (isempty(didRehash) || ~didRehash)
     try rehash; catch, end
     didRehash = true;
 end
@@ -109,6 +112,19 @@ P = struct();
 P.rootDir = rootDir;
 P.templateDir = templateDir;
 cachedP = P;
+end
+
+function tf = pathContains(folder)
+tf = false;
+try
+    entries = strsplit(path, pathsep);
+    if ispc
+        tf = any(strcmpi(entries, folder));
+    else
+        tf = any(strcmp(entries, folder));
+    end
+catch
+end
 end
 
 function [rootDir, templateDir] = findTemplateDir(requiredFiles)
@@ -207,7 +223,7 @@ for kk = 1:numel(requiredFiles)
         hit = hit + 1;
     end
 end
-tf = hit >= 1;
+tf = hit == numel(requiredFiles);
 end
 
 function figs = targetFigures()

@@ -470,96 +470,14 @@ if isstring(scheme)
     scheme = char(scheme);
 end
 
-if isempty(scheme) || strcmpi(scheme, 'default') || strcmpi(scheme, '保持')
+if isempty(scheme) || strcmpi(scheme, '保持')
     return;
 end
 
-colors = getColorScheme(scheme);
-if isempty(colors)
-    return;
-end
-
-try set(ax, 'ColorOrder', colors); catch, end
-
-objs = findall(ax);
-objs = flipud(objs(:));
-
-k = 1;
-for i = 1:numel(objs)
-    try
-        obj = objs(i);
-        if ~isgraphics(obj) || isequal(obj, ax)
-            continue;
-        end
-        typ = lower(string(get(obj, 'Type')));
-        if typ == "text" || typ == "axes" || contains(typ, "legend") || contains(typ, "colorbar")
-            continue;
-        end
-
-        c = colors(mod(k - 1, size(colors, 1)) + 1, :);
-        changed = false;
-        if isprop(obj, 'Color')
-            try set(obj, 'Color', c); changed = true; catch, end
-        end
-        % Histogram/bar/patch/area 等对象没有普通 Color，填充色由 FaceColor 控制。
-        if isprop(obj, 'FaceColor')
-            try set(obj, 'FaceColor', c); changed = true; catch, end
-        end
-        if isprop(obj, 'MarkerEdgeColor')
-            try set(obj, 'MarkerEdgeColor', c); changed = true; catch, end
-        end
-        if isprop(obj, 'MarkerFaceColor')
-            try
-                mfc = get(obj, 'MarkerFaceColor');
-                if ischar(mfc) || isstring(mfc) || (isnumeric(mfc) && numel(mfc) == 3)
-                    set(obj, 'MarkerFaceColor', c);
-                    changed = true;
-                end
-            catch
-            end
-        end
-        if changed
-            k = k + 1;
-        end
-    catch
-    end
-end
-end
-
-function colors = getColorScheme(scheme)
-switch lower(strtrim(scheme))
-    case {'lines', 'matlab'}
-        colors = lines(7);
-
-    case {'paper', 'classic'}
-        colors = [0.0000 0.4470 0.7410;
-                  0.8500 0.3250 0.0980;
-                  0.9290 0.6940 0.1250;
-                  0.4940 0.1840 0.5560;
-                  0.4660 0.6740 0.1880;
-                  0.3010 0.7450 0.9330;
-                  0.6350 0.0780 0.1840];
-
-    case {'nature', 'npg'}
-        colors = [0.9020 0.2941 0.2078;
-                  0.3020 0.7333 0.8353;
-                  0.0000 0.6275 0.5294;
-                  0.2353 0.3294 0.5333;
-                  0.9529 0.6078 0.4980;
-                  0.5176 0.5686 0.7059;
-                  0.5686 0.8196 0.7608];
-
-    case {'muted', 'soft'}
-        colors = [0.3686 0.5060 0.7098;
-                  0.8804 0.6118 0.1429;
-                  0.5608 0.6922 0.1941;
-                  0.9220 0.3860 0.2090;
-                  0.5280 0.4710 0.7010;
-                  0.7725 0.4314 0.1020;
-                  0.3630 0.6196 0.7820];
-
-    otherwise
-        colors = [];
+try
+    fb_color('apply', scheme, ax);
+catch ME
+    warning('fb_apply:colorScheme', '应用配色 "%s" 失败：%s', scheme, ME.message);
 end
 end
 

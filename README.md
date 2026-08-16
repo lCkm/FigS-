@@ -126,13 +126,16 @@ FigBest/
 ├── fb_stem.m               增强离散序列图
 ├── fb_surface.m            增强曲面图
 │
-└── templates/              ★ 模板文件夹（修改后重启或点击"刷新列表"生效）
-    ├── preset_styles.m      预设风格定义
-    ├── color_schemes.m      配色方案定义
-    ├── user_styles.m        用户自定义模板
-    ├── common_functions.m   常用函数定义
-    ├── dissertation.m       大论文自适应多图字号回调
-    └── 使用说明.txt          模板系统使用说明
+├── templates/              ★ 模板文件夹（修改后重启或点击"刷新列表"生效）
+│   ├── preset_styles.m      预设风格定义
+│   ├── color_schemes.m      配色方案定义
+│   ├── user_styles.m        用户自定义模板
+│   ├── common_functions.m   常用函数定义
+│   ├── dissertation.m       大论文自适应多图字号回调
+│   └── 使用说明.txt          模板系统使用说明
+│
+└── tests/
+    └── test_figbest.m       核心 API 无界面回归测试
 ```
 
 ---
@@ -438,6 +441,7 @@ fb_apply('all', s);
 ```matlab
 S = fb_color('list');               % 返回全部配色方案结构体
 fb_color('apply', 'default');       % 应用指定配色方案到所有图窗
+fb_color('apply', 'coral_blue', ax); % 仅应用到指定坐标轴（也可传 figure）
 fb_color('reload');                 % 重新读取 templates/color_schemes.m（修改后使用）
 fb_color('show');                   % 弹窗展示所有配色的色板
 rgb = fb_color('rgb', 'red');       % 通过颜色名称获取 RGB 值
@@ -483,11 +487,13 @@ fb_export('format', 'png', 'preserveCanvas', false);   % 紧凑边界导出
 | --- | --- | --- |
 | `format` | `'png'` | 支持 `png` / `jpg` / `tiff` / `bmp` / `pdf` / `eps` / `svg` / `emf`（GUI 提供前六种） |
 | `dpi` | `300` | 分辨率，自动 `max(72, round(dpi))` |
-| `width` / `height` | 当前尺寸 | 导出画布尺寸（单位：厘米） |
+| `width` / `height` | 当前尺寸 | 导出画布尺寸（单位：厘米）；只指定一项时按原比例计算另一项 |
 | `filename` | 图窗 Name | 多图导出时自动追加图窗编号 |
 | `path` | `pwd` | 保存目录，不存在则自动创建 |
 | `figure` | 全部普通图窗 | 指定要导出的图窗句柄 |
 | `preserveCanvas` | `true` | `true` 保留完整画布；`false` 用紧凑边界导出 |
+
+导出期间临时调整的图窗尺寸、单位、渲染器、可见性和打印属性会在完成或报错后自动恢复，不改变原图窗工作状态。
 
 ### 局部放大 `fb_inset`
 
@@ -742,7 +748,16 @@ run('Eexample.m')
 6. 快速美化已有图表（应用 `academic` 预设）；
 7. 局部放大功能（`fb_inset('auto')`）。
 
-> 说明：示例脚本末尾的提示文本引用了 `figure_best_v2(...)` 旧版函数名。本项目当前入口为 `FigS`，二者等价：`figure_best_v2('apply')` 对应 `FigS('apply')`，`figure_best_v2('preset','ieee')` 对应 `FigS('preset','ieee')`，`fb_color('show')` 与 `fb_export('dpi',600,'format','tiff')` 均有效。
+示例脚本使用当前入口 `FigS`，可直接完整运行；`fb_color('show')` 与 `fb_export('dpi',600,'format','tiff')` 也可单独调用。
+
+### 运行自动化测试
+
+```matlab
+results = runtests('tests');
+assertSuccess(results);
+```
+
+测试覆盖绘图封装、用户参数保留、离散/连续配色、坐标轴筛选、非交互局部放大及导出状态恢复。
 
 ---
 
@@ -794,12 +809,11 @@ fb_export('format','png','dpi',600,'path','C:\figs');  % 全部导出
 
 ## 注意事项与已知问题
 
-1. **入口函数名**：当前主程序为 `FigS`（早期/示例中的 `figure_best_v2` 为旧名，二者可互换使用，详见[示例脚本](#示例脚本)）。
-2. **`fb_bar` / `fb_boxplot` 默认配色**：这两个函数的内部默认取色引用了一个名为 `presentation` 的配色方案。当前 `templates/color_schemes.m` 未包含该方案，若调用报错"字段不存在"，可在 `color_schemes.m` 中自行添加一套名为 `presentation` 的配色，或使用 `fb_apply('all', ...)` 结合 `colorScheme` 字段代替。
-3. **预设数量**：`preset_styles.m` 顶部注释提到 7 种预设，当前实际内置 4 种（通用 / 细线简约 / 细线全框 / 粗线半框），其余以注释形式给出扩展示例。
-4. **撤销层数**：GUI 最多保留 6 步撤销，且只记录样式属性（不记录数据），防止大数据图卡顿。
-5. **加密分发**：主程序设计上支持通过 MATLAB `pcode` 将 `FigS.m` 编译为 `FigS.p` 后分发，`templates/` 保持明文即可正常读取；路径定位逻辑已做加密兼容。
-6. **GUI 语言**：界面文案为中文；如用于非中文环境，可自行修改 `FigS.m` 中的按钮字符串。
+1. **入口函数名**：当前主程序为 `FigS`；旧版名称 `figure_best_v2` 已不再使用。
+2. **预设数量**：当前实际内置 4 种（通用 / 细线简约 / 细线全框 / 粗线半框），其余可按模板中的注释示例扩展。
+3. **撤销层数**：GUI 最多保留 6 步撤销，且只记录样式属性（不记录数据），防止大数据图卡顿。
+4. **加密分发**：主程序设计上支持通过 MATLAB `pcode` 将 `FigS.m` 编译为 `FigS.p` 后分发，`templates/` 保持明文即可正常读取；路径定位逻辑已做加密兼容。
+5. **GUI 语言**：界面文案为中文；如用于非中文环境，可自行修改 `FigS.m` 中的按钮字符串。
 
 ---
 

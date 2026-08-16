@@ -12,10 +12,16 @@ if numel(args) == 2 || (numel(args) > 2 && ischarOrString(args{3}))
 end
 h = scatter(ax, args{:});
 try
-    if ~hasProp(args, 'MarkerFaceColor') && ~hasProp(args, 'CData')
-        set(h, 'MarkerEdgeColor', [0.00 0.45 0.74], 'MarkerFaceColor', [0.00 0.45 0.74], ...
-            'MarkerFaceAlpha', 0.60, 'MarkerEdgeAlpha', 0.85);
+    hasColorData = hasPositionalColor(args) || hasProp(args, 'CData');
+    if hasColorData
+        if ~hasProp(args, 'MarkerEdgeColor'), set(h, 'MarkerEdgeColor', 'flat'); end
+        if ~hasProp(args, 'MarkerFaceColor'), set(h, 'MarkerFaceColor', 'flat'); end
+    else
+        if ~hasProp(args, 'MarkerEdgeColor'), set(h, 'MarkerEdgeColor', [0.00 0.45 0.74]); end
+        if ~hasProp(args, 'MarkerFaceColor'), set(h, 'MarkerFaceColor', [0.00 0.45 0.74]); end
     end
+    if ~hasProp(args, 'MarkerFaceAlpha'), set(h, 'MarkerFaceAlpha', 0.60); end
+    if ~hasProp(args, 'MarkerEdgeAlpha'), set(h, 'MarkerEdgeAlpha', 0.85); end
 catch
 end
 fb_util('styleaxes', ax);
@@ -29,6 +35,19 @@ else
 end
 end
 function tf = ischarOrString(x), tf = ischar(x) || isstring(x); end
+function tf = hasPositionalColor(args)
+tf = false;
+if numel(args) < 4, return; end
+c = args{4};
+if isnumeric(c) || islogical(c)
+    tf = true;
+elseif ischarOrString(c)
+    value = char(c);
+    colorNames = {'r','g','b','c','m','y','k','w','red','green','blue', ...
+        'cyan','magenta','yellow','black','white'};
+    tf = ismember(lower(value), colorNames) || startsWith(value, '#');
+end
+end
 function tf = hasProp(args, prop)
 tf = false;
 for k = 1:numel(args)-1

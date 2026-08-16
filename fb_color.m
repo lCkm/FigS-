@@ -3,6 +3,7 @@ function varargout = fb_color(action, varargin)
 %
 %   schemes = fb_color('list')
 %   fb_color('apply', schemeName)
+%   fb_color('apply', schemeName, target)  % target 为 figure/axes 句柄
 %   fb_color('show')
 %   rgb = fb_color('rgb', colorName)
 %   cmap = fb_color('colormap', schemeName, n)
@@ -38,7 +39,11 @@ switch lower(action)
         else
             schemeName = varargin{1};
         end
-        applyScheme(schemeName);
+        target = [];
+        if numel(varargin) >= 2
+            target = varargin{2};
+        end
+        applyScheme(schemeName, target);
 
     case 'reload'
         % 清空 persistent 缓存，重新读取 templates/color_schemes.m
@@ -82,7 +87,8 @@ switch lower(action)
 end
 end
 
-function applyScheme(schemeName)
+function applyScheme(schemeName, target)
+if nargin < 2, target = []; end
 S = fb_color('list');
 if isstring(schemeName), schemeName = char(schemeName); end
 if ~isfield(S, schemeName)
@@ -97,47 +103,78 @@ if nColors == 0, return; end
 
 cmap = schemeToColormap(schemeName, 256);
 
-figs = fb_util('targetfigs');
-for f = figs(:)'
-    if ~ishandle(f), continue; end
+if isempty(target)
+    figs = fb_util('targetfigs');
+    axs = gobjects(0);
+    for f = figs(:)'
+        axs = [axs; fb_util('targetaxes', f)]; %#ok<AGROW>
+    end
+elseif all(isgraphics(target, 'figure'))
+    figs = target(:);
+    axs = gobjects(0);
+    for f = figs(:)'
+        axs = [axs; fb_util('targetaxes', f)]; %#ok<AGROW>
+    end
+elseif all(isgraphics(target, 'axes'))
+    axs = target(:);
+    figs = figureAncestors(axs);
+else
+    error('fb_color:badTarget', 'target 必须是有效的 figure 或 axes 句柄。');
+end
 
+for f = figs(:)'
+    if ~isgraphics(f, 'figure'), continue; end
     % 同步设置 Figure 的默认 ColorOrder，后续新增曲线也会按模板配色。
     try
         set(f, 'DefaultAxesColorOrder', cell2mat(colors(:)));
     catch
     end
+end
 
-    axs = fb_util('targetaxes', f);
-    for ax = axs(:)'
-        if ~ishandle(ax), continue; end
+for ax = axs(:)'
+    if ~isgraphics(ax, 'axes'), continue; end
 
-        % 对 imagesc / surf / contourf / 热力图类对象，颜色模板应转为 colormap。
-        % 这类图修改对象 Color 属性没有效果，必须修改 axes 的 colormap。
-        if axesHasColormapData(ax)
-            try
-                colormap(ax, cmap);
-            catch
-                try colormap(cmap); catch, end
-            end
-            refreshColorbar(ax);
+    % 对 imagesc / surf / contourf / 热力图类对象，颜色模板应转为 colormap。
+    % 这类图修改对象 Color 属性没有效果，必须修改 axes 的 colormap。
+    if axesHasColormapData(ax)
+        try
+            colormap(ax, cmap);
+        catch
+            try colormap(cmap); catch, end
         end
+        refreshColorbar(ax);
+    end
 
-        % 对线图、柱状图、散点图等普通对象，继续按离散颜色逐个应用。
-        try set(ax, 'ColorOrder', cell2mat(colors(:))); catch, end
-        children = get(ax, 'Children');
-        colorIdx = 1;
-        for ci = numel(children):-1:1
-            ch = children(ci);
-            try
-                if applyColorToObject(ch, colors{colorIdx})
-                    colorIdx = mod(colorIdx, nColors) + 1;
-                end
-            catch
+    % 对线图、柱状图、散点图等普通对象，继续按离散颜色逐个应用。
+    try set(ax, 'ColorOrder', cell2mat(colors(:))); catch, end
+    children = get(ax, 'Children');
+    colorIdx = 1;
+    for ci = numel(children):-1:1
+        ch = children(ci);
+        try
+            if applyColorToObject(ch, colors{colorIdx})
+                colorIdx = mod(colorIdx, nColors) + 1;
             end
+        catch
         end
     end
 end
-fprintf('配色方案 "%s" 已应用。\n', schemeName);
+if isempty(target)
+    fprintf('配色方案 "%s" 已应用。\n', schemeName);
+end
+end
+
+function figs = figureAncestors(axs)
+figs = gobjects(0);
+for ax = axs(:)'
+    try
+        f = ancestor(ax, 'figure');
+        if isgraphics(f, 'figure') && ~any(figs == f)
+            figs(end+1, 1) = f; %#ok<AGROW>
+        end
+    catch
+    end
+end
 end
 
 function changed = applyColorToObject(ch, c)
@@ -287,6 +324,11 @@ if ~isfield(S, schemeName)
 end
 colors = normalizeColorCell(S.(schemeName));
 C = cell2mat(colors(:));
+
+if ~isnumeric(n) || ~isscalar(n) || ~isfinite(n) || n < 1
+    error('fb_color:badColormapSize', 'colormap 长度必须是正整数。');
+end
+n = round(n);
 
 if isempty(C)
     cmap = parulaSafe(n);

@@ -134,7 +134,7 @@ defs.minimal = struct(...
 keys = fieldnames(defs);
 
 % ==================== 新增预设示例（取消注释即可使用）====================
-% 复制下面代码块到上方 defs.presentation 的 ); 之后，修改 key 名和参数即可
+% 复制下面代码块到上方任一 defs.xxx 定义之后，修改 key 名和参数即可
 % 排序由 fieldnames(defs) 自动按定义顺序生成，无需手动维护 keys 列表
 %
 % % --- 8. 自定义风格：请修改名称和参数 ---

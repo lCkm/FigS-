@@ -63,7 +63,7 @@ for f = figs(:)'
             applyAxesPreset(ax, preset);
             applyDataPreset(ax, preset);
             if isfield(preset, 'colorScheme')
-                applyColorSchemeToAxes(ax, preset.colorScheme);
+                fb_color('apply', preset.colorScheme, ax);
             end
         catch ME
             warning('fb_presets:applyAxes', '预设应用到坐标轴失败：%s', ME.message);
@@ -118,33 +118,6 @@ for ch = children(:)'
                 if isfield(p, 'faceAlpha'), try set(ch, 'FaceAlpha', p.faceAlpha); catch, end, end
             case 'surface'
                 try set(ch, 'LineStyle', 'none'); catch, end
-        end
-    catch
-    end
-end
-end
-
-function applyColorSchemeToAxes(ax, schemeName)
-S = fb_color('list');
-if isstring(schemeName), schemeName = char(schemeName); end
-if ~isfield(S, schemeName), return; end
-colors = S.(schemeName);
-if isempty(colors), return; end
-children = get(ax, 'Children');
-colorIdx = 1;
-for ci = numel(children):-1:1
-    ch = children(ci);
-    try
-        ctype = lower(get(ch, 'Type'));
-        if ismember(ctype, {'line','stair','errorbar'})
-            set(ch, 'Color', colors{colorIdx});
-            try set(ch, 'MarkerFaceColor', colors{colorIdx}); catch, end
-            try set(ch, 'MarkerEdgeColor', colors{colorIdx}); catch, end
-            colorIdx = mod(colorIdx, numel(colors)) + 1;
-        elseif ismember(ctype, {'bar','scatter','patch','area'})
-            try set(ch, 'FaceColor', colors{colorIdx}); catch, end
-            try set(ch, 'CData', colors{colorIdx}); catch, end
-            colorIdx = mod(colorIdx, numel(colors)) + 1;
         end
     catch
     end

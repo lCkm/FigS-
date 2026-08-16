@@ -86,9 +86,10 @@ function runGradientColor(ctx)
 
         % Figure 级 colormap 也同步设置，兼容旧版本 MATLAB 或部分 colorbar。
         try colormap(f, cmap); catch, end
-        assignin('base', 'FBV4_custom_colormap', cmap);
+        assignin('base', 'FigBest_custom_colormap', cmap);
+        assignin('base', 'FBV4_custom_colormap', cmap); % 兼容旧版脚本
         ctx.bringToFront(f);
-        ctx.toast(sprintf('已应用渐变色：普通对象 %d 个，色图坐标轴 %d 个；变量 FBV4_custom_colormap 已保存', nObj, nMap));
+        ctx.toast(sprintf('已应用渐变色：普通对象 %d 个，色图坐标轴 %d 个；变量 FigBest_custom_colormap 已保存', nObj, nMap));
     catch ME
         ctx.toast(['渐变色应用失败: ' ME.message]);
     end
